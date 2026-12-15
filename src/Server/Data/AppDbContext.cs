@@ -11,6 +11,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     // таблица активных сессий (токенов)
     public DbSet<Session> Sessions => Set<Session>();
 
+    // таблица файлов пользователей
+    public DbSet<StoredFile> StoredFiles => Set<StoredFile>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         // логин должен быть уникальным и не длиннее 100 символов
@@ -23,5 +26,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         modelBuilder.Entity<Session>().HasOne<User>().WithMany().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<Session>().Property(s => s.TokenHash).IsRequired();
         modelBuilder.Entity<Session>().HasIndex(s => s.TokenHash).IsUnique();
+
+        // файл привязан к пользователю, имя файла обязательно
+        modelBuilder.Entity<StoredFile>().HasOne<User>().WithMany().HasForeignKey(f => f.UserId).OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<StoredFile>().Property(f => f.FileName).IsRequired().HasMaxLength(255);
+        modelBuilder.Entity<StoredFile>().Property(f => f.FilePath).IsRequired();
     }
 }

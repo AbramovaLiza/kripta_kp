@@ -50,6 +50,36 @@ namespace Server.Migrations
                     b.ToTable("Sessions");
                 });
 
+            modelBuilder.Entity("Server.Entities.StoredFile", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("FilePath")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<long>("Size")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("StoredFiles");
+                });
+
             modelBuilder.Entity("Server.Entities.User", b =>
                 {
                     b.Property<int>("Id")
@@ -80,6 +110,15 @@ namespace Server.Migrations
                 });
 
             modelBuilder.Entity("Server.Entities.Session", b =>
+                {
+                    b.HasOne("Server.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Server.Entities.StoredFile", b =>
                 {
                     b.HasOne("Server.Entities.User", null)
                         .WithMany()
