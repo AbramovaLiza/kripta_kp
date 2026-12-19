@@ -46,7 +46,7 @@ public class LOKI97 : ISymmetricCipher
             for (int bit = 0; bit < 8; bit++)
             {
                 if (((i >> bit) & 1) != 0)
-                    pVal |= 1UL << (bit * 8);
+                    pVal |= 1UL << (bit * 8 + 7);
             }
             P[i] = pVal;
         }
@@ -174,14 +174,14 @@ public class LOKI97 : ISymmetricCipher
 
         // расширение E(d), первый слой S-блоков Sa и перестановка P
         ulong e =
-            (P[S1[(int)(((d >> 56) & 0xFF) | ((d & 0x1F) << 8))]] << 7) |
-            (P[S2[(int)((d >> 53) & 0x7FF)]] << 6) |
-            (P[S1[(int)((d >> 40) & 0x1FFF)]] << 5) |
-            (P[S2[(int)((d >> 32) & 0x7FF)]] << 4) |
-            (P[S2[(int)((d >> 21) & 0x7FF)]] << 3) |
-            (P[S1[(int)((d >> 8) & 0x1FFF)]] << 2) |
-            (P[S2[(int)(d & 0x7FF)]] << 1) |
-            P[S1[(int)(((d >> 56) & 0x1F) | ((d & 0xFF) << 5))]];
+            (P[S1[(int)(((d >> 56) | (d << 8)) & 0x1FFF)]] >> 7) |
+            (P[S2[(int)((d >> 48) & 0x7FF)]] >> 6) |
+            (P[S1[(int)((d >> 40) & 0x1FFF)]] >> 5) |
+            (P[S2[(int)((d >> 32) & 0x7FF)]] >> 4) |
+            (P[S2[(int)((d >> 24) & 0x7FF)]] >> 3) |
+            (P[S1[(int)((d >> 16) & 0x1FFF)]] >> 2) |
+            (P[S2[(int)((d >> 8) & 0x7FF)]] >> 1) |
+            P[S1[(int)(d & 0x1FFF)]];
 
         // второй слой S-блоков Sb с использованием старших 32 бит B
         ulong f =
