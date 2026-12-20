@@ -1,6 +1,7 @@
-﻿using System.IO;
+﻿using Client.Files;
 using Client.Services;
 using Core.Modes;
+using Core.Paddings;
 
 var http = new HttpClient { BaseAddress = new Uri("http://localhost:5270/"), Timeout = TimeSpan.FromMinutes(5) };
 var api = new ApiService(http);
@@ -54,7 +55,7 @@ while (true)
 
 Console.WriteLine("До встречи!");
 
-// чтение строки с пробелами по краям обрезается
+// чтение строки с обрезкой пробелов по краям
 string Ask(string prompt)
 {
     Console.Write(prompt);
@@ -77,10 +78,44 @@ bool RequireLogin()
     return false;
 }
 
-string AskAlgorithm()
+CipherAlgorithm? AskAlgorithm()
 {
     Console.WriteLine("Алгоритм шифрования: 1 — LOKI97, 2 — MacGuffin");
-    return Ask("Выбор (1/2): ");
+    return Ask("Выбор (1/2): ") switch
+    {
+        "1" => CipherAlgorithm.Loki97,
+        "2" => CipherAlgorithm.MacGuffin,
+        _ => null
+    };
+}
+
+EncryptionMode? AskEncryptionMode()
+{
+    Console.WriteLine("Режим шифрования: 1 — ECB, 2 — CBC, 3 — CFB, 4 — OFB, 5 — CTR");
+    return Ask("Выбор (1–5): ") switch
+    {
+        "1" => EncryptionMode.Ecb,
+        "2" => EncryptionMode.Cbc,
+        "3" => EncryptionMode.Cfb,
+        "4" => EncryptionMode.Ofb,
+        "5" => EncryptionMode.Ctr,
+        _ => null
+    };
+}
+
+PaddingMode? AskPaddingMode(EncryptionMode mode)
+{
+    // для потоковых режимов набивка не требуется
+    if (mode is EncryptionMode.Cfb or EncryptionMode.Ofb or EncryptionMode.Ctr)
+        return PaddingMode.None;
+
+    Console.WriteLine("Режим набивки: 1 — PKCS#7, 2 — ISO/IEC 7816-4");
+    return Ask("Выбор (1/2): ") switch
+    {
+        "1" => PaddingMode.Pkcs7,
+        "2" => PaddingMode.Iso7816,
+        _ => null
+    };
 }
 
 async Task RegisterAsync()
@@ -154,8 +189,22 @@ async Task UploadFileAsync()
         return;
     }
 
-    string algorithm = AskAlgorithm();
-    if (algorithm is not ("1" or "2"))
+    CipherAlgorithm? algorithm = AskAlgorithm();
+    if (algorithm is null)
+    {
+        Console.WriteLine("Нужно выбрать 1 или 2.");
+        return;
+    }
+
+    EncryptionMode? mode = AskEncryptionMode();
+    if (mode is null)
+    {
+        Console.WriteLine("Нужно выбрать режим от 1 до 5.");
+        return;
+    }
+
+    PaddingMode? padding = AskPaddingMode(mode.Value);
+    if (padding is null)
     {
         Console.WriteLine("Нужно выбрать 1 или 2.");
         return;
@@ -169,11 +218,11 @@ async Task UploadFileAsync()
     }
 
     byte[] plain = await File.ReadAllBytesAsync(path);
-    byte[] encrypted = FileCryptoService.Encrypt(plain, algorithm, key);
+    byte[] encrypted = FileCryptoService.Encrypt(plain, algorithm.Value, mode.Value, padding.Value, key);
 
     var result = await api.UploadAsync(token!, Path.GetFileName(path), encrypted);
     Console.WriteLine(result.Success
-        ? $"Файл зашифрован и загружен. ID на сервере: {result.Data!.Id}"
+        ? $"Файл зашифрован ({algorithm}, {mode}, {padding}) и загружен. ID на сервере: {result.Data!.Id}"
         : result.Message);
 }
 
@@ -188,13 +237,6 @@ async Task DownloadFileAsync()
         return;
     }
 
-    string algorithm = AskAlgorithm();
-    if (algorithm is not ("1" or "2"))
-    {
-        Console.WriteLine("Нужно выбрать 1 или 2.");
-        return;
-    }
-
     string key = Read("Ключ, которым файл шифровали: ");
 
     var download = await api.DownloadAsync(token!, fileId);
@@ -205,13 +247,14 @@ async Task DownloadFileAsync()
     }
 
     byte[] decrypted;
+    FileHeader header;
     try
     {
-        decrypted = FileCryptoService.Decrypt(download.Data!, algorithm, key);
+        (decrypted, header) = FileCryptoService.Decrypt(download.Data!, key);
     }
-    catch (InvalidDataException)
+    catch (InvalidDataException ex)
     {
-        Console.WriteLine("Не удалось расшифровать: неверный ключ или алгоритм.");
+        Console.WriteLine($"Не удалось расшифровать: {ex.Message}");
         return;
     }
 
@@ -220,8 +263,7 @@ async Task DownloadFileAsync()
         target = $"file_{fileId}.bin";
 
     await File.WriteAllBytesAsync(target, decrypted);
-    Console.WriteLine($"Файл сохранён: {Path.GetFullPath(target)}");
-    Console.WriteLine("Если ключ был неверным, файл откроется некорректно.");
+    Console.WriteLine($"Файл расшифрован ({header.Algorithm}, {header.Mode}, {header.Padding}) и сохранён: {Path.GetFullPath(target)}");
 }
 
 async Task DeleteFileAsync()

@@ -1,20 +1,22 @@
 using System.Security.Cryptography;
 using System.Text;
+using Client.Files;
+using Core;
 using Core.Algorithms;
 using Core.Interfaces;
 using Core.Modes;
+using PaddingMode = Core.Paddings.PaddingMode;
 
 namespace Client.Services;
 
 public static class FileCryptoService
 {
-    // выбор алгоритма по номеру из меню: 1 — LOKI97, 2 — MacGuffin
-    public static ISymmetricCipher CreateCipher(string algorithmChoice, byte[] key)
+    public static ISymmetricCipher CreateCipher(CipherAlgorithm algorithm, byte[] key)
     {
-        return algorithmChoice switch
+        return algorithm switch
         {
-            "1" => new LOKI97(key),
-            "2" => new MacGuffin(key),
+            CipherAlgorithm.Loki97 => new LOKI97(key),
+            CipherAlgorithm.MacGuffin => new MacGuffin(key),
             _ => throw new ArgumentException("Неизвестный алгоритм.")
         };
     }
@@ -26,17 +28,33 @@ public static class FileCryptoService
         return hash[..16];
     }
 
-    // шифрует содержимое файла выбранным алгоритмом в режиме CBC
-    public static byte[] Encrypt(byte[] plain, string algorithmChoice, string password)
+    // шифрует файл и дописывает заголовок (алгоритм, режим, набивка, IV) в начало
+    public static byte[] Encrypt(byte[] plain, CipherAlgorithm algorithm, EncryptionMode mode, PaddingMode padding, string password)
     {
-        ISymmetricCipher cipher = CreateCipher(algorithmChoice, DeriveKey(password));
-        return CbcMode.Encrypt(cipher, plain);
+        ISymmetricCipher cipher = CreateCipher(algorithm, DeriveKey(password));
+        byte[] iv = mode == EncryptionMode.Ecb
+            ? []
+            : RandomNumberGenerator.GetBytes(cipher.BlockSizeBytes);
+
+        var context = new SymmetricCipherContext(cipher, mode, padding);
+        byte[] cipherText = context.Encrypt(plain, iv.Length == 0 ? null : iv);
+
+        byte[] headerBytes = new FileHeader(algorithm, mode, padding, iv).ToBytes();
+        byte[] result = new byte[headerBytes.Length + cipherText.Length];
+        Buffer.BlockCopy(headerBytes, 0, result, 0, headerBytes.Length);
+        Buffer.BlockCopy(cipherText, 0, result, headerBytes.Length, cipherText.Length);
+        return result;
     }
 
-    // расшифровывает содержимое файла; при неверном ключе бросает InvalidDataException
-    public static byte[] Decrypt(byte[] encrypted, string algorithmChoice, string password)
+    // читает параметры из заголовка и расшифровывает файл
+    public static (byte[] Plain, FileHeader Header) Decrypt(byte[] encryptedFile, string password)
     {
-        ISymmetricCipher cipher = CreateCipher(algorithmChoice, DeriveKey(password));
-        return CbcMode.Decrypt(cipher, encrypted);
+        var (header, offset) = FileHeader.ReadFrom(encryptedFile);
+        ISymmetricCipher cipher = CreateCipher(header.Algorithm, DeriveKey(password));
+
+        var context = new SymmetricCipherContext(cipher, header.Mode, header.Padding);
+        byte[] cipherText = encryptedFile[offset..];
+        byte[] plain = context.Decrypt(cipherText, header.Iv.Length == 0 ? null : header.Iv);
+        return (plain, header);
     }
 }
